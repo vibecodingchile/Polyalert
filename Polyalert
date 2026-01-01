@@ -1,0 +1,131 @@
+# ===============================
+# PolyAlert - All in One File
+# Created by vibecodingchile
+# ===============================
+
+from fastapi import FastAPI
+import time
+import threading
+
+# ===============================
+# CONFIG
+# ===============================
+
+APP_NAME = "PolyAlert"
+CREATED_BY = "vibecodingchile"
+LANG_DEFAULT = "es"
+TELEGRAM_TOKEN = "PUT_YOUR_TELEGRAM_TOKEN_HERE"
+
+# ===============================
+# I18N
+# ===============================
+
+LANG = {
+    "es": {
+        "welcome": "Bienvenido a PolyAlert 🚨",
+        "alert": "Alerta: cambio brusco de probabilidad",
+        "status": "PolyAlert activo"
+    },
+    "en": {
+        "welcome": "Welcome to PolyAlert 🚨",
+        "alert": "Alert: sudden probability change",
+        "status": "PolyAlert running"
+    }
+}
+
+# ===============================
+# MOCK POLYMARKET DATA
+# ===============================
+
+def get_markets():
+    return [
+        {"market": "Will BTC exceed $100k in 2025?", "probability": 0.52},
+        {"market": "Will AI regulation pass in 2026?", "probability": 0.61}
+    ]
+
+# ===============================
+# ALERT ENGINE
+# ===============================
+
+LAST_PROB = {}
+
+def detect_alerts():
+    alerts = []
+    markets = get_markets()
+
+    for m in markets:
+        name = m["market"]
+        prob = m["probability"]
+
+        last = LAST_PROB.get(name)
+        if last is not None and abs(prob - last) >= 0.05:
+            alerts.append({
+                "market": name,
+                "message": LANG[LANG_DEFAULT]["alert"],
+                "from": last,
+                "to": prob
+            })
+
+        LAST_PROB[name] = prob
+
+    return alerts
+
+# ===============================
+# FASTAPI BACKEND
+# ===============================
+
+app = FastAPI(title=APP_NAME)
+
+@app.get("/")
+def root():
+    return {
+        "app": APP_NAME,
+        "status": LANG[LANG_DEFAULT]["status"],
+        "created_by": CREATED_BY
+    }
+
+@app.get("/markets")
+def markets():
+    return get_markets()
+
+@app.get("/alerts")
+def alerts():
+    return detect_alerts()
+
+# ===============================
+# TELEGRAM BOT
+# ===============================
+
+try:
+    from telegram.ext import Updater, CommandHandler
+
+    def start(update, context):
+        update.message.reply_text(LANG[LANG_DEFAULT]["welcome"])
+
+    def run_bot():
+        updater = Updater(TELEGRAM_TOKEN)
+        updater.dispatcher.add_handler(CommandHandler('start', start))
+        updater.start_polling()
+        updater.idle()
+
+    bot_thread = threading.Thread(target=run_bot)
+    bot_thread.daemon = True
+    bot_thread.start()
+
+except Exception as e:
+    print("Telegram bot not started:", e)
+
+# ===============================
+# SIMPLE SCHEDULER
+# ===============================
+
+def scheduler():
+    while True:
+        detect_alerts()
+        time.sleep(60)
+
+threading.Thread(target=scheduler, daemon=True).start()
+
+# ===============================
+# END
+# ===============================
